@@ -9,7 +9,7 @@ A lightweight, retrieval-augmented clinical reasoning assistant fine-tuned via *
 Small language models (3B parameters) often struggle to synthesize long, noisy clinical case narratives alongside retrieved medical literature—frequently suffering from context distraction when paired naively with Retrieval-Augmented Generation (RAG). 
 
 To solve this, this project builds an end-to-end clinical NLP pipeline:
-1. **MultiCaRe Data Curation:** Filtered over **5,000+ records** covering **30 tropical and infectious diseases**, strictly partitioned by `article_id` and `case_id` to guarantee zero data leakage.
+1. **MultiCaRe Data Curation:** Filtered about **5,000 records** covering **30 tropical and infectious diseases**, strictly partitioned by `article_id` and `case_id` to guarantee zero data leakage.
 2. **Hybrid Retrieval + Reranking:** Combines dense vector search (**ChromaDB**) and sparse lexical matching (**BM25**) via Reciprocal Rank Fusion (**RRF**), followed by a cross-encoder **Reranker** to extract the **top-3** most relevant reference documents.
 3. **Teacher-Student Distillation (ChatGPT → Ministral-3-3B):** Distills structured, evidence-grounded diagnostic reasoning traces from ChatGPT into **Ministral-3-3B** using structured XML output tags (`<clinical_reasoning>`, `<primary_diagnosis>`, `<differential_diagnosis>`).
 4. **Retrieval-Augmented Fine-Tuning (RAFT):** Trains Ministral-3-3B directly with top-3 hybrid-retrieved contexts so the model learns to filter irrelevant distractors and ground its diagnosis strictly in patient findings.
@@ -18,14 +18,14 @@ To solve this, this project builds an end-to-end clinical NLP pipeline:
 
 ## Dataset & Split Statistics
 
-The dataset is curated from the **MultiCaRe** multimodal clinical case repository across **30 tropical and infectious diseases** (e.g., *Actinomycosis, Tuberculosis, Malaria, Dengue, Leishmaniasis, Chagas Disease, Leprosy, Schistosomiasis, Echinococcosis, Buruli Ulcer, Chikungunya, Lymphatic Filariasis*, etc.)
+The dataset is curated from the **MultiCaRe** multimodal clinical case repository across **30 tropical and infectious diseases** (e.g., *Actinomycosis, Tuberculosis, Malaria, Dengue, Leishmaniasis, Chagas Disease, Leprosy, Schistosomiasis, Echinococcosis, Buruli Ulcer, Chikungunya, Lymphatic Filariasis*, etc.).
 
-* **Source Records:** >5,000 case-image entries filtered from MultiCaRe.
-* **Leakage-Free Partitioning:** Grouped and split strictly by `article_id` and `case_id` (0% patient/article overlap across splits) and canonicalized to standardized disease labels.
+- **Source Records:** ~5,000 case-image entries filtered from MultiCaRe.
+- **Leakage-Free Partitioning:** Grouped and split strictly by `article_id` and `case_id` (0% patient/article overlap across splits) and canonicalized to standardized disease labels.
 
 | Subset | Raw Unique Cases | Cleaned / Active Samples | File Location | Purpose |
 | :--- | :---: | :---: | :--- | :--- |
-| **RAG Knowledge Base** | 1,798 | 1,798 | `hybrid_chromaDB/`[cite: 1] | Indexed reference corpus for dense + BM25 retrieval |
+| **RAG Knowledge Base** | 1,798 | 1,798 | `hybrid_chromaDB/` | Indexed reference corpus for dense + BM25 retrieval |
 | **Fine-Tuning Set** | 2,608 | 2,433 | `dataset/cleaned_finetune.csv` & `dataset/cleaned_finetune_with_llm.csv` | Teacher distillation (ChatGPT) & Student SFT/RAFT training |
 | **Test Set** | 499 | 489 | `dataset/cleaned_test.csv` | Held-out benchmark evaluation |
 | **Total** | **4,905** | **4,720** | — | **30 Tropical & Infectious Diseases** |
@@ -36,7 +36,7 @@ The dataset is curated from the **MultiCaRe** multimodal clinical case repositor
 
 ```text
                        ┌──────────────────────────────────────┐
-                       │      MultiCaRe Dataset (>5,000)      │
+                       │      MultiCaRe Dataset (~5,000)      │
                        │   30 Tropical / Infectious Diseases  │
                        └──────────────────┬───────────────────┘
                                           │ Split (Zero Overlap)
@@ -86,17 +86,21 @@ Rank 3: [Differential 3]    | Supporting: [...] | Against/Missing: [...]
 
 ## Experimental Results
 
-Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`) using **disease keyword/canonical matching** across **Top-1** (`<primary_diagnosis>`) and **Top-3** (`<differential_diagnosis>`) predictions[cite: 1]:
+Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`, **489 unique clinical cases**) across three metrics:
+- **Top-1 Accuracy:** Canonical disease match on `<primary_diagnosis>`.
+- **Top-3 Accuracy:** Canonical disease match within `<differential_diagnosis>`.
+- **Reasoning Recall:** Clinical evidence recall measuring the fraction of key clinical terms from the source case report captured inside `<clinical_reasoning>`.
 
-| Pipeline Configuration | Top-1 Accuracy | Top-3 Accuracy | Output File |
-| :--- | :---: | :---: | :--- |
-| **Base Model (Ministral-3-3B), No RAG** | 40.1% | 51.9% | `dataset/generated_diagnosis.csv` |
-| **Base Model (Ministral-3-3B) + Hybrid RAG (Top-3)** | 38.9% | 48.9% | `dataset/generation_RAG.csv` |
-| **Fine-Tuned (Distilled RAFT) + Hybrid RAG (Top-3)** | **52.4%** | **58.5%** | `dataset/finetuned_only.csv` |
+| Pipeline Configuration | Top-1 Accuracy | Top-3 Accuracy | Reasoning Recall | Output File |
+| :--- | :---: | :---: | :---: | :--- |
+| **Base Model (Ministral-3-3B), No RAG** | 40.1% | 51.9% | 19.42% | `dataset/generated_diagnosis.csv` |
+| **Base Model (Ministral-3-3B) + Hybrid RAG (Top-3)** | 38.9% | 48.9% | 19.65% | `dataset/generation_RAG.csv` |
+| **Fine-Tuned (Distilled RAFT) + Hybrid RAG (Top-3)** | **68.5%** | **80.0%** | **29.98%** | `dataset/finetuned_only.csv` |
 
 ### Key Takeaways
-* **Hybrid RAG Hurts Untuned 3B Models (-1.2% Top-1):** Feeding 3 retrieved clinical documents directly into the base `Ministral-3-3B` model drops Top-1 accuracy from `40.1%` to `38.9%` due to context distraction from overlapping tropical disease symptoms.
-* **Distillation + RAFT Unlocks RAG Gains (+13.5% Top-1):** Fine-tuning `Ministral-3-3B` on ChatGPT-distilled reasoning traces with top-3 hybrid-retrieved contexts boosts Top-1 accuracy to **52.4%** (+12.3% over Base without RAG, +13.5% over Base + Hybrid RAG) and Top-3 accuracy to **58.5%**.
+- **Hybrid RAG Hurts Untuned 3B Models (-1.2% Top-1):** Feeding 3 retrieved clinical documents directly into the base `Ministral-3-3B` model drops Top-1 accuracy from `40.1%` to `38.9%` due to context distraction from overlapping tropical disease symptoms.
+- **Distillation + RAFT Unlocks RAG Gains (+29.6% Top-1):** Fine-tuning `Ministral-3-3B` on ChatGPT-distilled reasoning traces with top-3 hybrid-retrieved contexts boosts Top-1 accuracy to **68.5%** (+28.4% over Base without RAG, +29.6% over Base + Hybrid RAG) and Top-3 accuracy to **80.0%**.
+- **Stronger Clinical Evidence Grounding (+10.33% Reasoning Recall):** Reasoning Recall rises from `19.42%` (Base, No RAG) and `19.65%` (Base + Hybrid RAG) to **29.98%**, demonstrating that the fine-tuned student retains significantly more patient-specific clinical findings and diagnostic evidence in its chain-of-thought.
 
 ---
 
@@ -115,7 +119,7 @@ Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`) usin
 │   └── finetuned_only.csv                # Final evaluation predictions (Fine-tuned RAFT + Hybrid RAG)
 └── hybrid_chromaDB/
     ├── chroma.sqlite3                    # Persistent ChromaDB vector store for the RAG corpus
-    └── cleaned_finetune.csv              # Indexed reference metadata[cite: 1]
+    └── cleaned_finetune.csv              # Indexed reference metadata
 ```
 
 ---
@@ -124,19 +128,19 @@ Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`) usin
 
 ### 1. Installation
 ```bash
-git clone https://github.com/TBao-THUer/Medical-Multimodal-AI-System.git
+git clone [https://github.com/TBao-THUer/Medical-Multimodal-AI-System.git](https://github.com/TBao-THUer/Medical-Multimodal-AI-System.git)
 cd Medical-Multimodal-AI-System
 pip install torch transformers peft trl datasets chromadb rank_bm25 sentence-transformers pandas
 ```
 
 ### 2. Hybrid Retrieval & Teacher Distillation
 Open and run `codes/latest_RAG.ipynb`:
-* Build or query the persistent vector index in `hybrid_chromaDB/` alongside BM25 and the cross-encoder reranker.
-* Generate top-3 retrieved clinical contexts for `dataset/cleaned_finetune.csv` and `dataset/cleaned_test.csv`.
-* Distill structured XML diagnostic traces from ChatGPT into `dataset/cleaned_finetune_with_llm.csv`.
+- Build or query the persistent vector index in `hybrid_chromaDB/` alongside BM25 and the cross-encoder reranker.
+- Generate top-3 retrieved clinical contexts for `dataset/cleaned_finetune.csv` and `dataset/cleaned_test.csv`.
+- Distill structured XML diagnostic traces from ChatGPT into `dataset/cleaned_finetune_with_llm.csv`.
 
 ### 3. Fine-Tuning & Evaluation (Ministral-3-3B)
-Run `codes/lastest_ministral_3.py` to execute QLoRA/RAFT fine-tuning on `dataset/cleaned_finetune_with_llm.csv` and benchmark Top-1 / Top-3 accuracy on `dataset/cleaned_test.csv`:
+Run `codes/lastest_ministral_3.py` to execute QLoRA/RAFT fine-tuning on `dataset/cleaned_finetune_with_llm.csv` and benchmark Top-1, Top-3, and Reasoning Recall on `dataset/cleaned_test.csv`:
 ```bash
 python codes/lastest_ministral_3.py
 ```
