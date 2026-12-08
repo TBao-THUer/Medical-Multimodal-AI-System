@@ -93,14 +93,14 @@ Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`, **48
 
 | Pipeline Configuration | Top-1 Accuracy | Top-3 Accuracy | Reasoning Recall | Output File |
 | :--- | :---: | :---: | :---: | :--- |
-| **Base Model (Ministral-3-3B), No RAG** | 40.1% | 51.9% | 19.42% | `dataset/generated_diagnosis.csv` |
-| **Base Model (Ministral-3-3B) + Hybrid RAG (Top-3)** | 38.9% | 48.9% | 19.65% | `dataset/generation_RAG.csv` |
-| **Fine-Tuned (Distilled RAFT) + Hybrid RAG (Top-3)** | **68.5%** | **80.0%** | **29.98%** | `dataset/finetuned_only.csv` |
+| **Base Model (Ministral-3-3B), No RAG** | 40.1% | 51.9% | 19.2% | `dataset/generation_RAG.csv` |
+| **Base Model (Ministral-3-3B) + Hybrid RAG (Top-3)** | 38.9% | 48.9% | 19.5% | `dataset/generation_RAG.csv` |
+| **Fine-Tuned (Distilled RAFT) + Hybrid RAG (Top-3)** | **69.5%** | **79.4%** | **29.6%** | `dataset/generated_diagnosis.csv` |
 
 ### Key Takeaways
 - **Hybrid RAG Hurts Untuned 3B Models (-1.2% Top-1):** Feeding 3 retrieved clinical documents directly into the base `Ministral-3-3B` model drops Top-1 accuracy from `40.1%` to `38.9%` due to context distraction from overlapping tropical disease symptoms.
-- **Distillation + RAFT Unlocks RAG Gains (+29.6% Top-1):** Fine-tuning `Ministral-3-3B` on ChatGPT-distilled reasoning traces with top-3 hybrid-retrieved contexts boosts Top-1 accuracy to **68.5%** (+28.4% over Base without RAG, +29.6% over Base + Hybrid RAG) and Top-3 accuracy to **80.0%**.
-- **Stronger Clinical Evidence Grounding (+10.33% Reasoning Recall):** Reasoning Recall rises from `19.42%` (Base, No RAG) and `19.65%` (Base + Hybrid RAG) to **29.98%**, demonstrating that the fine-tuned student retains significantly more patient-specific clinical findings and diagnostic evidence in its chain-of-thought.
+- **Distillation + RAFT Unlocks RAG Gains (+30.6% Top-1):** Fine-tuning `Ministral-3-3B` on ChatGPT-distilled reasoning traces with top-3 hybrid-retrieved contexts boosts Top-1 accuracy to **69.5%** (+29.4% over Base without RAG, +30.6% over Base + Hybrid RAG) and Top-3 accuracy to **79.4%**.
+- **Stronger Clinical Evidence Grounding (+10.4% Reasoning Recall):** Reasoning Recall rises from `19.2%` (Base, No RAG) and `19.5%` (Base + Hybrid RAG) to **29.6%**, demonstrating that the fine-tuned student retains significantly more patient-specific clinical findings and diagnostic evidence in its chain-of-thought.
 
 ---
 
@@ -114,9 +114,9 @@ Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`, **48
 │   ├── cleaned_finetune.csv              # Cleaned fine-tuning split (clinical cases + retrieved contexts)
 │   ├── cleaned_finetune_with_llm.csv     # Fine-tuning split enriched with ChatGPT XML reasoning traces
 │   ├── cleaned_test.csv                  # Held-out test split with top-3 retrieved contexts
-│   ├── generated_diagnosis.csv           # Baseline evaluation predictions (Base model, No RAG)
-│   ├── generation_RAG.csv                # Baseline evaluation predictions (Base model + Hybrid RAG)
-│   └── finetuned_only.csv                # Final evaluation predictions (Fine-tuned RAFT + Hybrid RAG)
+│   ├── generated_diagnosis.csv           # Baseline evaluation predictions (Fine-tuned RAFT + Hybrid RAG)
+│   ├── generation_RAG.csv                # Baseline evaluation predictions (Base model + Naive RAG + Hybrid RAG)
+│   └── finetuned_only.csv                # Final evaluation predictions (Fine-tuned RAFT)
 └── hybrid_chromaDB/
     ├── chroma.sqlite3                    # Persistent ChromaDB vector store for the RAG corpus
     └── cleaned_finetune.csv              # Indexed reference metadata
