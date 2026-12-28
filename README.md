@@ -1,72 +1,96 @@
-# Clinical Differential Diagnosis with Hybrid RAG & Knowledge Distillation (Ministral-3-3B)
+# Clinical Differential Diagnosis with Hybrid RAG, RAFT & Routed 3-Debate Multi-Agent (Ministral-3-3B)
 
-A lightweight, retrieval-augmented clinical reasoning assistant fine-tuned via **Knowledge Distillation** and **RAFT (Retrieval-Augmented Fine-Tuning)** to diagnose **30 tropical and infectious diseases** from unstructured clinical case reports.
+A lightweight, evidence-grounded clinical reasoning assistant combining **Hybrid RAG**, **RAFT (Retrieval-Augmented Fine-Tuning)**, **Teacher-Student Knowledge Distillation**, and a **Routed 3-Debate Multi-Agent** architecture to diagnose **30 infectious and tropical diseases** from unstructured clinical case reports.
 
 ---
 
 ## Overview
 
-Small language models (3B parameters) often struggle to synthesize long, noisy clinical case narratives alongside retrieved medical literature—frequently suffering from context distraction when paired naively with Retrieval-Augmented Generation (RAG). 
+Small language models (3B parameters) often struggle to synthesize long, noisy clinical case narratives alongside retrieved medical literature—frequently suffering from context distraction, co-infection confusion, and out-of-taxonomy predictions.
 
-To solve this, this project builds an end-to-end clinical NLP pipeline:
-1. **MultiCaRe Data Curation:** Filtered about **5,000 records** covering **30 tropical and infectious diseases**, strictly partitioned by `article_id` and `case_id` to guarantee zero data leakage.
-2. **Hybrid Retrieval + Reranking:** Combines dense vector search (**ChromaDB**) and sparse lexical matching (**BM25**) via Reciprocal Rank Fusion (**RRF**), followed by a cross-encoder **Reranker** to extract the **top-3** most relevant reference documents.
-3. **Teacher-Student Distillation (ChatGPT → Ministral-3-3B):** Distills structured, evidence-grounded diagnostic reasoning traces from ChatGPT into **Ministral-3-3B** using structured XML output tags (`<clinical_reasoning>`, `<primary_diagnosis>`, `<differential_diagnosis>`).
-4. **Retrieval-Augmented Fine-Tuning (RAFT):** Trains Ministral-3-3B directly with top-3 hybrid-retrieved contexts so the model learns to filter irrelevant distractors and ground its diagnosis strictly in patient findings.
+To address this, this project implements an end-to-end clinical NLP and multi-agent pipeline:
+1. **Leakage-Free MultiCaRe Data Curation:** Curated **4,886 active unique clinical cases** across **30 infectious and tropical diseases** (with ~29.6% multimodal cases containing clinical/radiological imagery), strictly partitioned with **0% `case_id` and `article_id` overlap** across RAG, Fine-Tuning, and Test splits.
+2. **Hybrid Retrieval + Reranking (`naive_rag` $\rightarrow$ `hybrid_rag`):** Combines dense vector search (**ChromaDB**) and sparse lexical matching (**BM25**) via Reciprocal Rank Fusion (**RRF**), followed by a **MedCPT** cross-encoder **Reranker** to retrieve the **top-3** most relevant reference cases.
+3. **Teacher-Student Distillation & RAFT (`Ministral-3-3B`):** Distills structured, evidence-grounded reasoning traces into **Ministral-3-3B** using strict XML output tags (`<clinical_reasoning>`, `<primary_diagnosis>`, `<differential_diagnosis>`). Trained on `raft_dataset.csv` (**2,157 cases**: **79.8%** with top-3 hybrid-retrieved contexts including distractors, **20.2%** closed-book) so the model learns to filter irrelevant distractors and ground diagnoses in patient findings.
+4. **Routed 3-Debate Multi-Agent Architecture:** Routes **67.5% (334/495)** of routine cases through the fast **RAFT** path while escalating **32.5% (161/495)** complex cases (hard cases or predictions falling into 8 low-F1 diseases with F1 < 0.60) to a **3-Debate specialist panel** (**Mistral**, **Qwen**, **Llama**) audited by an **SFT + DPO Judge Model** with `<critique_audit>`.
 
 ---
 
 ## Dataset & Split Statistics
 
-The dataset is curated from the **MultiCaRe** multimodal clinical case repository across **30 tropical and infectious diseases** (e.g., *Actinomycosis, Tuberculosis, Malaria, Dengue, Leishmaniasis, Chagas Disease, Leprosy, Schistosomiasis, Echinococcosis, Buruli Ulcer, Chikungunya, Lymphatic Filariasis*, etc.).
+The dataset is curated from the **MultiCaRe** multimodal clinical case repository across **30 infectious and tropical diseases**:
+> *Actinomycosis, Aspergillosis, Bacteremia, Brucellosis, COVID-19, Cryptococcosis, Cysticercosis, Dengue, Echinococcosis, Empyema, Endophthalmitis, HIV Infection, Hepatitis B, Hepatitis C, Herpes Zoster, Histoplasmosis, Infective Endocarditis, Influenza, Leishmaniasis, Liver Abscess, Malaria, Meningitis, Mucormycosis, Nocardiosis, Osteomyelitis, Peritonitis, Pneumonia, Sepsis, Syphilis, Tuberculosis.*
 
-- **Source Records:** ~5,000 case-image entries filtered from MultiCaRe.
-- **Leakage-Free Partitioning:** Grouped and split strictly by `article_id` and `case_id` (0% patient/article overlap across splits) and canonicalized to standardized disease labels.
+- **Zero Leakage Guarantee:** Verified **0 overlapping `case_id`** and **0 overlapping non-null `article_id`** across `cleaned_rag.csv`, `raft_dataset.csv`, and `cleaned_test.csv`.
+- **Multimodal Coverage:** **1,448 / 4,886 cases (29.6%)** include paired clinical/radiological image paths.
+- **RAFT Context Mix (`raft_dataset.csv`):** **1,722** context-augmented samples (`use_ctx = True`, 79.8%) and **435** closed-book samples (`use_ctx = False`, 20.2%).
 
-| Subset | Raw Unique Cases | Cleaned / Active Samples | File Location | Purpose |
-| :--- | :---: | :---: | :--- | :--- |
-| **RAG Knowledge Base** | 1,798 | 1,798 | `hybrid_chromaDB/` | Indexed reference corpus for dense + BM25 retrieval |
-| **Fine-Tuning Set** | 2,608 | 2,433 | `dataset/cleaned_finetune.csv` & `dataset/cleaned_finetune_with_llm.csv` | Teacher distillation (ChatGPT) & Student SFT/RAFT training |
-| **Test Set** | 499 | 489 | `dataset/cleaned_test.csv` | Held-out benchmark evaluation |
-| **Total** | **4,905** | **4,720** | — | **30 Tropical & Infectious Diseases** |
+| Subset | Unique Cases | Unique Articles *(non-null)* | Cases with Images | File Location | Purpose |
+| :--- | :---: | :---: | :---: | :--- | :--- |
+| **RAG Knowledge Base** | 2,234 | 645 | 663 (29.7%) | `dataset/cleaned_rag.csv` | Indexed reference corpus for ChromaDB + BM25 retrieval |
+| **Fine-Tuning Pool (Raw)** | 2,245 | — | — | `dataset/cleaned_finetune.csv` | Raw fine-tuning split with `naive_rag` & `hybrid_rag` contexts |
+| **RAFT Training Set (Active)** | 2,157 | 617 | 646 (29.9%) | `dataset/raft_dataset.csv` | Teacher distillation & Student SFT/RAFT/DPO training |
+| **Held-Out Test Set** | 495 | 137 | 139 (28.1%) | `dataset/cleaned_test.csv` | Held-out benchmark evaluation across 30 diseases |
+| **Total (Active Splits)** | **4,886** | **1,399** | **1,448 (29.6%)** | — | **30 Infectious & Tropical Diseases** |
 
 ---
 
 ## Pipeline Architecture
 
 ```text
-                       ┌──────────────────────────────────────┐
-                       │      MultiCaRe Dataset (~5,000)      │
-                       │   30 Tropical / Infectious Diseases  │
-                       └──────────────────┬───────────────────┘
-                                          │ Split (Zero Overlap)
-              ┌───────────────────────────┼───────────────────────────┐
-              ▼                           ▼                           ▼
-   ┌─────────────────────┐     ┌─────────────────────┐     ┌─────────────────────┐
-   │  RAG Corpus (1,798) │     │ Finetune (2,433)    │     │   Test Set (489)    │
-   └──────────┬──────────┘     └──────────┬──────────┘     └──────────┬──────────┘
-              │                           │                           │
-              │ Index (ChromaDB + BM25)   │ Hybrid RAG (Top-3)        │ Hybrid RAG (Top-3)
-              └──────────────┬────────────┴──────────────┬────────────┘
-                             ▼                           ▼
-                  ┌─────────────────────┐                │
-                  │  Teacher (ChatGPT)  │                │
-                  │  Generates XML CoT  │                │
-                  └──────────┬──────────┘                │
-                             │ Distillation (RAFT)       │
-                             ▼                           ▼
-                  ┌───────────────────────────────────────────┐
-                  │        Fine-Tuned Ministral-3-3B          │
-                  │  <clinical_reasoning>                     │
-                  │  <primary_diagnosis>                      │
-                  │  <differential_diagnosis>                 │
-                  └───────────────────────────────────────────┘
+                       ┌──────────────────────────────────────────┐
+                       │     MultiCaRe Dataset (4,886 Active)     │
+                       │    30 Infectious & Tropical Diseases     │
+                       └────────────────────┬─────────────────────┘
+                                            │ Zero-Overlap Split
+               ┌────────────────────────────┼────────────────────────────┐
+               ▼                            ▼                            ▼
+    ┌─────────────────────┐      ┌─────────────────────┐      ┌─────────────────────┐
+    │ RAG Corpus (2,234)  │      │ RAFT Train (2,157)  │      │   Test Set (495)    │
+    │  ChromaDB + BM25    │      │ 79.8% ctx / 20.2% ∅ │      │  Held-out Benchmark │
+    └──────────┬──────────┘      └──────────┬──────────┘      └──────────┬──────────┘
+               │                            │                            │
+               │   Hybrid RAG (Dense + BM25 + RRF + MedCPT Reranker)     │
+               └───────────────┬────────────┴───────────────┬────────────┘
+                               ▼                            ▼
+                    ┌─────────────────────┐      ┌─────────────────────┐
+                    │  Fine-Tuned RAFT    │      │  Evidence Extractor │
+                    │  (Ministral-3-3B)   │      │ (Pertinent Neg.)    │
+                    └──────────┬──────────┘      └──────────┬──────────┘
+                               │                            │
+                               ▼                            │
+                    ┌─────────────────────┐                 │
+                    │   Router / Triage   │                 │
+                    │ Hard OR F1 < 0.60   │                 │
+                    └─────────┬─┬─────────┘                 │
+         Fast Path (67.5%)    │ │ Deep Path (32.5%)         │
+         334 / 495 cases      │ │ 161 / 495 cases           │
+         ┌────────────────────┘ └───────────┐               │
+         ▼                                  ▼               ▼
+┌─────────────────┐              ┌───────────────────────────────────┐
+│  Final Output   │              │     3-Debate Specialist Panel     │
+│  (RAFT Draft)   │              │   (Mistral / Qwen / Llama + Ev.)  │
+└─────────────────┘              └─────────────────┬─────────────────┘
+                                                   ▼
+                                 ┌───────────────────────────────────┐
+                                 │     Judge Model (SFT + DPO)       │
+                                 │   <critique_audit> KEEP / REVISE  │
+                                 └─────────────────┬─────────────────┘
+                                                   ▼
+                                        ┌─────────────────────┐
+                                        │    Final Output     │
+                                        └─────────────────────┘
 ```
 
 ### Structured Output Format
 Both teacher distillation targets and student inference outputs follow a strict XML schema to ensure deterministic parsing and clinical interpretability:
 
 ```xml
+<critique_audit> <!-- Included on Deep Path (3-Debate + Judge) -->
+- Consensus & Discrepancies: ...
+- Evidence Check: ...
+- Verdict: KEEP | REVISE (from X to Y)
+</critique_audit>
 <clinical_reasoning>
 Concise 3–4 sentence synthesis covering: (1) host & epidemiological risk profile,
 (2) confirmatory objective findings (PCR, microscopy, serology, histopathology), and
@@ -84,23 +108,60 @@ Rank 3: [Differential 3]    | Supporting: [...] | Against/Missing: [...]
 
 ---
 
-## Experimental Results
+## Experimental Results (`n = 495`, 30 Diseases)
 
-Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`, **489 unique clinical cases**) across three metrics:
-- **Top-1 Accuracy:** Canonical disease match on `<primary_diagnosis>`.
-- **Top-3 Accuracy:** Canonical disease match within `<differential_diagnosis>`.
-- **Reasoning Recall:** Clinical evidence recall measuring the fraction of key clinical terms from the source case report captured inside `<clinical_reasoning>`.
+### 1. Retrieval Evaluation: `naive_rag` vs `hybrid_rag` (Top-3 Chunks)
 
-| Pipeline Configuration | Top-1 Accuracy | Top-3 Accuracy | Reasoning Recall | Output File |
-| :--- | :---: | :---: | :---: | :--- |
-| **Base Model (Ministral-3-3B), No RAG** | 40.1% | 51.9% | 19.2% | `dataset/generation_RAG.csv` |
-| **Base Model (Ministral-3-3B) + Hybrid RAG (Top-3)** | 38.9% | 48.9% | 19.5% | `dataset/generation_RAG.csv` |
-| **Fine-Tuned (Distilled RAFT) + Hybrid RAG (Top-3)** | **69.5%** | **79.4%** | **29.6%** | `dataset/generated_diagnosis.csv` |
+Evaluated directly on `dataset/generation_RAG.csv` (`n = 495` held-out test cases):
 
-### Key Takeaways
-- **Hybrid RAG Hurts Untuned 3B Models (-1.2% Top-1):** Feeding 3 retrieved clinical documents directly into the base `Ministral-3-3B` model drops Top-1 accuracy from `40.1%` to `38.9%` due to context distraction from overlapping tropical disease symptoms.
-- **Distillation + RAFT Unlocks RAG Gains (+30.6% Top-1):** Fine-tuning `Ministral-3-3B` on ChatGPT-distilled reasoning traces with top-3 hybrid-retrieved contexts boosts Top-1 accuracy to **69.5%** (+29.4% over Base without RAG, +30.6% over Base + Hybrid RAG) and Top-3 accuracy to **79.4%**.
-- **Stronger Clinical Evidence Grounding (+10.4% Reasoning Recall):** Reasoning Recall rises from `19.2%` (Base, No RAG) and `19.5%` (Base + Hybrid RAG) to **29.6%**, demonstrating that the fine-tuned student retains significantly more patient-specific clinical findings and diagnostic evidence in its chain-of-thought.
+| Retrieval Method | Hit@1 | Hit@3 | Precision@3 | MRR@3 | NDCG@3 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`naive_rag`** | 55.56% | 72.73% | 50.24% | 63.30% | 65.45% |
+| **`hybrid_rag` (Dense + BM25 + RRF + Reranker)** | **59.19%** | **75.15%** | **53.74%** | **66.13%** | **68.17%** |
+| **Gain (`hybrid` - `naive`)** | **+3.63%** | **+2.42%** | **+3.50%** | **+2.83%** | **+2.72%** |
+
+### 2. Generation & Multi-Agent Evaluation
+
+Evaluated with strict XML tag extraction (`<primary_diagnosis>` for Top-1; `<differential_diagnosis>` for Top-3) mapped to the 30 canonical disease labels across `generation_RAG.csv`, `finetuned_raft.csv`, and `agent_output.csv`:
+
+| Pipeline Configuration | Top-1 | Top-3 | Macro F1 | Weighted F1 | Macro Prec | Macro Rec | Reasoning Recall | Unparsed Top-1 | XML 6-Tag | Output File |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| **Base Model (No RAG)** | 45.05% | 58.38% | 53.93% | 54.62% | 71.04% | 47.91% | 16.23% | 177/495 (35.8%) | 98.8% | `generation_RAG.csv` |
+| **Base + Naive RAG (Top-3)** | 53.94% | 67.68% | 57.74% | 62.24% | 72.11% | 51.18% | 15.61% | 135/495 (27.3%) | 99.6% | `generation_RAG.csv` |
+| **Base + Hybrid RAG (Top-3)** | 58.38% | 70.91% | 61.34% | 65.70% | 71.34% | 56.41% | 15.83% | 114/495 (23.0%) | 99.8% | `generation_RAG.csv` |
+| **Finetune Only (No RAG)** | 62.83% | 70.51% | 60.56% | 68.15% | 70.69% | 55.40% | 19.53% | 76/495 (15.4%) | **100.0%** | `finetuned_raft.csv` |
+| **RAFT Model (`Ministral-3-3B`)** | **73.33%** | 79.80% | **70.96%** | **77.28%** | **80.38%** | **65.19%** | 20.64% | 56/495 (11.3%) | **100.0%** | `finetuned_raft.csv` |
+| **Routed 3-Debate (Final)** | 70.71% | **81.82%** | 65.28% | 73.43% | 77.22% | 58.87% | **25.45%** | **55/495 (11.1%)** | 97.8% | `agent_output.csv` |
+
+### Key Takeaways & Error Analysis
+- **Hybrid RAG Outperforms Naive RAG End-to-End:** `hybrid_rag` improves retrieval across all metrics (**+3.63% Hit@1**, **+3.50% Precision@3**), translating directly into a **+4.44% Top-1** gain over Base + Naive RAG (`53.94%` $\rightarrow$ `58.38%`) and **+13.33% Top-1** over Base without RAG (`45.05%` $\rightarrow$ `58.38%`).
+- **RAFT Is the Strongest Single-Model Backbone:** Training `Ministral-3-3B` with distilled XML traces and top-3 hybrid contexts achieves **100% 6-tag XML compliance**, **73.33% Top-1**, **70.96% Macro F1**, and **77.28% Weighted F1**—beating Finetune Only by **+10.50% Top-1** and **+10.40% Macro F1**.
+- **Routed 3-Debate Achieves Highest Top-3 Coverage & Reasoning Depth:** Escalating only **161/495 cases (32.5%)**—comprising **124** hard cases and **63** predictions in 8 low-F1 diseases (*Bacteremia, Aspergillosis, Cysticercosis, Pneumonia, Cryptococcosis, Nocardiosis, Sepsis, Actinomycosis*; 26 overlap)—lifts **Top-3 accuracy to 81.82%** (+23.44% over Base, +2.02% over RAFT via **18 fixed vs. 8 broken** Top-3 cases), boosts **Reasoning Recall to 25.45%** (+9.22% over Base), and achieves the lowest **Unparsed Top-1 rate (55/495, 11.1%)**.
+- **Judge Over-Correction Diagnostic:** On the 161 routed cases, the Judge fixed **21** Top-1 errors but over-corrected **34** cases that RAFT originally answered correctly. Error auditing reveals label-prompt leakage during Judge SFT—the phrase `"verified diagnosis"` appears in **107/161 (66.5%)** of routed 3-Debate outputs—causing the Judge to hallucinate revisions. Stripping label-leakage phrasing and applying balanced `KEEP`/`REVISE` DPO preference pairs is the primary lever for further Top-1 improvement.
+
+---
+
+## Model Weights (Hugging Face Hub)
+
+The fine-tuned LoRA adapters are hosted on Hugging Face Hub and can be loaded directly on top of `mistralai/Ministral-3-3B-Instruct-2512` using `peft`:
+
+| Model / Adapter | Hugging Face Repository | Role in Pipeline |
+| :--- | :--- | :--- |
+| **RAFT Model** | [`TBao-THUer/RAFT-ministral-3-3b-clinical-multicare-dataset`](https://huggingface.co/TBao-THUer/RAFT-ministral-3-3b-clinical-multicare-dataset) | Primary diagnostician (`Fast Path` & draft generator) with top-3 Hybrid RAG |
+| **SFT + DPO Model** | [`TBao-THUer/SFT-DPO-ministral-3-3b-clinical-multicare-dataset`](https://huggingface.co/TBao-THUer/SFT-DPO-ministral-3-3b-clinical-multicare-dataset) | Preference-aligned clinical critique & Judge module (`Deep Path` refinement) |
+
+```python
+from transformers import AutoModelForCausalLM, AutoTokenizer
+from peft import PeftModel
+
+base_model_id = "mistralai/Ministral-3-3B-Instruct-2512"
+adapter_id = "TBao-THUer/RAFT-ministral-3-3b-clinical-multicare-dataset"
+# Or: adapter_id = "TBao-THUer/SFT-DPO-ministral-3-3b-clinical-multicare-dataset"
+
+tokenizer = AutoTokenizer.from_pretrained(base_model_id)
+base_model = AutoModelForCausalLM.from_pretrained(base_model_id, device_map="auto")
+model = PeftModel.from_pretrained(base_model, adapter_id)
+```
 
 ---
 
@@ -108,18 +169,20 @@ Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`, **48
 
 ```text
 ├── codes/
-│   ├── lastest_ministral_3.py            # Training (QLoRA/RAFT), inference & evaluation pipeline
-│   └── latest_RAG.ipynb                  # Hybrid RAG (ChromaDB + BM25 + Reranker) & distillation notebook
+│   ├── build_rag.py                # Build the RAG database with the Hybrid RAG methodology
+|   |── inference.py                # Process the user input and produce the final output
+|   |── raft_train.py               # Train the ministral-3-3b with RAFT method
+|   |── sft_dpo_train               # Train the Judge model by applying the SFT + DPO
 ├── dataset/
-│   ├── cleaned_finetune.csv              # Cleaned fine-tuning split (clinical cases + retrieved contexts)
-│   ├── cleaned_finetune_with_llm.csv     # Fine-tuning split enriched with ChatGPT XML reasoning traces
-│   ├── cleaned_test.csv                  # Held-out test split with top-3 retrieved contexts
-│   ├── generated_diagnosis.csv           # Baseline evaluation predictions (Fine-tuned RAFT + Hybrid RAG)
-│   ├── generation_RAG.csv                # Baseline evaluation predictions (Base model + Naive RAG + Hybrid RAG)
-│   └── finetuned_only.csv                # Final evaluation predictions (Fine-tuned RAFT)
+│   ├── cleaned_rag.csv             # Leakage-free RAG knowledge base (2,234 unique cases)
+│   ├── cleaned_finetune.csv        # Raw fine-tuning split with naive & hybrid RAG contexts (2,245 rows)
+│   ├── raft_dataset.csv            # Active RAFT distillation training set (2,157 unique cases)
+│   ├── cleaned_test.csv            # Held-out test benchmark (495 unique cases, 30 diseases)
+│   ├── generation_RAG.csv          # Baseline predictions (Base, Base + Naive RAG, Base + Hybrid RAG)
+│   ├── finetuned_raft.csv          # Finetune Only & RAFT Model evaluation predictions
+│   └── agent_output.csv            # Routed 3-Debate Multi-Agent predictions (Mistral/Qwen/Llama + Judge)
 └── hybrid_chromaDB/
-    ├── chroma.sqlite3                    # Persistent ChromaDB vector store for the RAG corpus
-    └── cleaned_finetune.csv              # Indexed reference metadata
+    └── chroma.sqlite3              # Persistent ChromaDB vector store for the RAG corpus
 ```
 
 ---
@@ -128,24 +191,19 @@ Models were evaluated on the held-out test set (`dataset/cleaned_test.csv`, **48
 
 ### 1. Installation
 ```bash
-git clone [https://github.com/TBao-THUer/Medical-Multimodal-AI-System.git](https://github.com/TBao-THUer/Medical-Multimodal-AI-System.git)
+git clone https://github.com/TBao-THUer/Medical-Multimodal-AI-System.git
 cd Medical-Multimodal-AI-System
-pip install torch transformers peft trl datasets chromadb rank_bm25 sentence-transformers pandas
+pip install torch transformers peft trl datasets chromadb rank_bm25 sentence-transformers pandas vllm
 ```
 
 ### 2. Hybrid Retrieval & Teacher Distillation
 Open and run `codes/latest_RAG.ipynb`:
-- Build or query the persistent vector index in `hybrid_chromaDB/` alongside BM25 and the cross-encoder reranker.
+- Build or query the persistent vector index in `hybrid_chromaDB/` over `dataset/cleaned_rag.csv` alongside BM25 and the cross-encoder reranker.
 - Generate top-3 retrieved clinical contexts for `dataset/cleaned_finetune.csv` and `dataset/cleaned_test.csv`.
-- Distill structured XML diagnostic traces from ChatGPT into `dataset/cleaned_finetune_with_llm.csv`.
+- Distill structured XML diagnostic traces into `dataset/raft_dataset.csv`.
 
-### 3. Fine-Tuning & Evaluation (Ministral-3-3B)
-Run `codes/lastest_ministral_3.py` to execute QLoRA/RAFT fine-tuning on `dataset/cleaned_finetune_with_llm.csv` and benchmark Top-1, Top-3, and Reasoning Recall on `dataset/cleaned_test.csv`:
+### 3. Fine-Tuning, Multi-Agent Routing & Evaluation (`Ministral-3-3B`)
+Run `codes/lastest_ministral_3.py` to execute QLoRA/RAFT fine-tuning on `dataset/raft_dataset.csv` and benchmark retrieval, generation, and Routed 3-Debate metrics on `dataset/cleaned_test.csv`:
 ```bash
 python codes/lastest_ministral_3.py
 ```
-
----
-
-## Model Weights
-The fine-tuned LoRA adapter weights are hosted separately on Hugging Face Hub (`TBao-THUer/ministral-3-3b-clinical-lora`) and can be loaded directly on top of `mistralai/Ministral-3-3B-Instruct-2512` using `peft`.
