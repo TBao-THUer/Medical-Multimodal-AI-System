@@ -197,7 +197,7 @@ pip install torch transformers peft trl datasets chromadb rank_bm25 sentence-tra
 ```
 
 ### 2. Hybrid Retrieval & Teacher Distillation
-Open and run `codes/latest_RAG.ipynb`:
+Open and run `codes/build_rag.py`:
 - Build or query the persistent vector index in `hybrid_chromaDB/` over `dataset/cleaned_rag.csv` alongside BM25 and the cross-encoder reranker.
 - Generate top-3 retrieved clinical contexts for `dataset/cleaned_finetune.csv` and `dataset/cleaned_test.csv`.
 - Distill structured XML diagnostic traces into `dataset/raft_dataset.csv`.
