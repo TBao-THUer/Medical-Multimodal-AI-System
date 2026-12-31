@@ -126,17 +126,17 @@ Evaluated with strict XML tag extraction (`<primary_diagnosis>` for Top-1; `<dif
 
 | Pipeline Configuration | Top-1 | Top-3 | Macro F1 | Weighted F1 | Macro Prec | Macro Rec | Reasoning Recall | Unparsed Top-1 | XML 6-Tag | Output File |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| **Base Model (No RAG)** | 45.05% | 58.38% | 53.93% | 54.62% | 71.04% | 47.91% | 16.23% | 177/495 (35.8%) | 98.8% | `generation_RAG.csv` |
-| **Base + Naive RAG (Top-3)** | 53.94% | 67.68% | 57.74% | 62.24% | 72.11% | 51.18% | 15.61% | 135/495 (27.3%) | 99.6% | `generation_RAG.csv` |
-| **Base + Hybrid RAG (Top-3)** | 58.38% | 70.91% | 61.34% | 65.70% | 71.34% | 56.41% | 15.83% | 114/495 (23.0%) | 99.8% | `generation_RAG.csv` |
-| **Finetune Only (No RAG)** | 62.83% | 70.51% | 60.56% | 68.15% | 70.69% | 55.40% | 19.53% | 76/495 (15.4%) | **100.0%** | `finetuned_raft.csv` |
-| **RAFT Model (`Ministral-3-3B`)** | **73.33%** | 79.80% | **70.96%** | **77.28%** | **80.38%** | **65.19%** | 20.64% | 56/495 (11.3%) | **100.0%** | `finetuned_raft.csv` |
-| **Routed 3-Debate (Final)** | 70.71% | **81.82%** | 65.28% | 73.43% | 77.22% | 58.87% | **25.45%** | **55/495 (11.1%)** | 97.8% | `agent_output.csv` |
+| **Base Model (No RAG)** | 45.05% | 58.38% | 53.93% | 54.62% | 71.04% | 47.91% | 46.73% | 177/495 (35.8%) | 98.8% | `generation_RAG.csv` |
+| **Base + Naive RAG (Top-3)** | 53.94% | 67.68% | 57.74% | 62.24% | 72.11% | 51.18% | 44.95% | 135/495 (27.3%) | 99.6% | `generation_RAG.csv` |
+| **Base + Hybrid RAG (Top-3)** | 58.38% | 70.91% | 61.34% | 65.70% | 71.34% | 56.41% | 45.86% | 114/495 (23.0%) | 99.8% | `generation_RAG.csv` |
+| **Finetune Only (No RAG)** | 62.83% | 70.51% | 60.56% | 68.15% | 70.69% | 55.40% | 56.73% | 76/495 (15.4%) | **100.0%** | `finetuned_raft.csv` |
+| **RAFT Model (`Ministral-3-3B`)** | **73.33%** | 79.80% | **70.96%** | **77.28%** | **80.38%** | **65.19%** | 59.64% | 56/495 (11.3%) | **100.0%** | `finetuned_raft.csv` |
+| **Routed 3-Debate (Final)** | 70.71% | **81.82%** | 65.28% | 73.43% | 77.22% | 58.87% | **67.92%** | **55/495 (11.1%)** | 97.8% | `agent_output.csv` |
 
 ### Key Takeaways & Error Analysis
 - **Hybrid RAG Outperforms Naive RAG End-to-End:** `hybrid_rag` improves retrieval across all metrics (**+3.63% Hit@1**, **+3.50% Precision@3**), translating directly into a **+4.44% Top-1** gain over Base + Naive RAG (`53.94%` $\rightarrow$ `58.38%`) and **+13.33% Top-1** over Base without RAG (`45.05%` $\rightarrow$ `58.38%`).
 - **RAFT Is the Strongest Single-Model Backbone:** Training `Ministral-3-3B` with distilled XML traces and top-3 hybrid contexts achieves **100% 6-tag XML compliance**, **73.33% Top-1**, **70.96% Macro F1**, and **77.28% Weighted F1**—beating Finetune Only by **+10.50% Top-1** and **+10.40% Macro F1**.
-- **Routed 3-Debate Achieves Highest Top-3 Coverage & Reasoning Depth:** Escalating only **161/495 cases (32.5%)**—comprising **124** hard cases and **63** predictions in 8 low-F1 diseases (*Bacteremia, Aspergillosis, Cysticercosis, Pneumonia, Cryptococcosis, Nocardiosis, Sepsis, Actinomycosis*; 26 overlap)—lifts **Top-3 accuracy to 81.82%** (+23.44% over Base, +2.02% over RAFT via **18 fixed vs. 8 broken** Top-3 cases), boosts **Reasoning Recall to 25.45%** (+9.22% over Base), and achieves the lowest **Unparsed Top-1 rate (55/495, 11.1%)**.
+- **Routed 3-Debate Achieves Highest Top-3 Coverage & Reasoning Depth:** Escalating only **161/495 cases (32.5%)**—comprising **124** hard cases and **63** predictions in 8 low-F1 diseases (*Bacteremia, Aspergillosis, Cysticercosis, Pneumonia, Cryptococcosis, Nocardiosis, Sepsis, Actinomycosis*; 26 overlap)—lifts **Top-3 accuracy to 81.82%** (+23.44% over Base, +2.02% over RAFT via **18 fixed vs. 8 broken** Top-3 cases), boosts **Reasoning Recall to 67.92%** (+21.19% over Base), and achieves the lowest **Unparsed Top-1 rate (55/495, 11.1%)**.
 - **Judge Over-Correction Diagnostic:** On the 161 routed cases, the Judge fixed **21** Top-1 errors but over-corrected **34** cases that RAFT originally answered correctly. Error auditing reveals label-prompt leakage during Judge SFT—the phrase `"verified diagnosis"` appears in **107/161 (66.5%)** of routed 3-Debate outputs—causing the Judge to hallucinate revisions. Stripping label-leakage phrasing and applying balanced `KEEP`/`REVISE` DPO preference pairs is the primary lever for further Top-1 improvement.
 
 ---
