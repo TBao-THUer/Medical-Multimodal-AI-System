@@ -205,5 +205,5 @@ Open and run `codes/latest_RAG.ipynb`:
 ### 3. Fine-Tuning, Multi-Agent Routing & Evaluation (`Ministral-3-3B`)
 Run `codes/lastest_ministral_3.py` to execute QLoRA/RAFT fine-tuning on `dataset/raft_dataset.csv` and benchmark retrieval, generation, and Routed 3-Debate metrics on `dataset/cleaned_test.csv`:
 ```bash
-python codes/lastest_ministral_3.py
+python codes/raft_train.py
 ```
